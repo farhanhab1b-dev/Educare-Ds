@@ -1,4 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
+import { FREE_PLAY_FOR_STUDENTS } from '@/lib/features';
 import { motion } from 'framer-motion';
 import { useAuth } from '@/lib/auth-context';
 import type { ChildProfile } from '@/lib/store';
@@ -6,18 +7,19 @@ import AppLayout from '@/components/AppLayout';
 import AssignmentList from '@/components/AssignmentList';
 import { useChildProgress } from '@/hooks/useSchool';
 
+// Free-play shortcuts, hidden while FREE_PLAY_FOR_STUDENTS is off.
 const kidTiles = [
   { path: '/games', emoji: '🎮', label: 'Play Games', color: 'from-game-green to-game-teal' },
   { path: '/speech', emoji: '🎤', label: 'Speech', color: 'from-game-orange to-game-yellow' },
   { path: '/companion', emoji: '🤖', label: 'Buddy', color: 'from-game-purple to-game-pink' },
-  { path: '/schedule', emoji: '📅', label: 'My Day', color: 'from-game-blue to-primary' },
 ];
 
-// ─── Child home: my class + my exercises ─────────────────────────────────────
+// ─── Child home: my class + today's tasks ────────────────────────────────────
 function ChildHome() {
   const { user, activeChild } = useAuth();
   const { data, isLoading } = useChildProgress(activeChild?._id);
-  const todo = data?.assignments.filter((a) => a.status !== 'completed').length ?? 0;
+  const todo = data?.today.pending ?? 0;
+  const allDone = !!data && data.today.total > 0 && todo === 0;
 
   return (
     <div className="max-w-3xl mx-auto">
@@ -42,16 +44,24 @@ function ChildHome() {
 
       <section className="bg-card rounded-3xl p-6 shadow-md border-2 border-border mb-8">
         <h2 className="font-heading font-bold text-2xl mb-4">
-          📝 My Exercises {todo > 0 && <span className="text-primary">({todo} to do)</span>}
+          📝 Today's Tasks {todo > 0 && <span className="text-primary">({todo} to do)</span>}
         </h2>
+        {allDone && (
+          <p className="mb-4 p-4 rounded-2xl bg-success/10 text-success text-center font-heading font-bold text-lg">
+            🎉 All done for today! Great job!
+          </p>
+        )}
         {isLoading ? (
           <p className="text-center text-muted-foreground animate-pulse py-6 font-heading">Loading...</p>
         ) : (
-          <AssignmentList assignments={data?.assignments ?? []} variant="kid" />
+          <AssignmentList tasks={data?.today.tasks ?? []} variant="kid" emptyText="No tasks today. 🎉" />
         )}
+        <Link to="/my-reports" className="block text-center mt-5 font-heading font-bold text-primary hover:underline">
+          📊 See my reports
+        </Link>
       </section>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {FREE_PLAY_FOR_STUDENTS && <div className="grid grid-cols-3 gap-4">
         {kidTiles.map((t, i) => (
           <motion.div key={t.path} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}>
             <Link to={t.path}>
@@ -63,7 +73,7 @@ function ChildHome() {
             </Link>
           </motion.div>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -73,8 +83,6 @@ function ChildCard({ child }: { child: ChildProfile }) {
   const { setActiveChild } = useAuth();
   const navigate = useNavigate();
   const { data } = useChildProgress(child._id);
-  const total = data?.assignments.length ?? 0;
-  const done = data?.assignments.filter((a) => a.status === 'completed').length ?? 0;
 
   return (
     <motion.div whileHover={{ y: -3 }} className="bg-card rounded-3xl p-6 shadow-md border-2 border-border">
@@ -89,9 +97,9 @@ function ChildCard({ child }: { child: ChildProfile }) {
       </div>
       <div className="grid grid-cols-3 gap-3 mt-5">
         {[
-          { label: 'Exercises done', value: data ? `${done}/${total}` : '…', emoji: '📝' },
-          { label: 'Games played', value: data ? data.scores.length : '…', emoji: '🎮' },
-          { label: 'Words practiced', value: data ? data.speech.length : '…', emoji: '🎤' },
+          { label: 'Done today', value: data ? `${data.today.done}/${data.today.total}` : '…', emoji: '✅' },
+          { label: 'Pending today', value: data ? data.today.pending : '…', emoji: '⏳' },
+          { label: 'Games today', value: data ? data.today.gamesPlayed : '…', emoji: '🎮' },
         ].map((s) => (
           <div key={s.label} className="text-center p-3 bg-muted/50 rounded-2xl">
             <span className="text-xl block">{s.emoji}</span>

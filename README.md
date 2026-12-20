@@ -6,12 +6,16 @@ A learning app for children with Down syndrome. It has learning games, speech pr
 
 | Role | Logs in with | Can do |
 |---|---|---|
-| **Admin** | email + password | Create classes, teachers, therapists and children. Assign children and staff to classes. Reset child PINs. |
-| **Teacher** / **Therapist** | email + password | See their classes, assign games or speech exercises to a class, and see each child's progress and full report. |
-| **Parent** | email + password | See each child's class, assigned exercises, results and reports. Manage the child's daily schedule. |
-| **Child** | username + 4-digit PIN | See their class and exercises, play games, practice speech, use Buddy and the schedule. |
+| **Admin** | email + password | Approve or reject sign-ups. Create classes, assign teachers and therapists to them, and enroll students. Can also add staff and students directly and reset student PINs. |
+| **Teacher** / **Therapist** | email + password | See their classes and students. Assign tasks (a game at a level, or speech practice) to a class for one day or every day. See a daily report for any date, and daily / weekly / monthly / yearly stats for the class and for each student. |
+| **Parent** | email + password | See each child's tasks (done and pending), a daily report for any date, daily / weekly / monthly / yearly stats, charts, and a printable report. Manage the child's home schedule. |
+| **Student** | username + 4-digit PIN | See today's tasks, do them, and see their own reports. Nothing else. |
 
-There is no public sign-up. The admin creates every account. When the admin adds a child, they enter the parent's email: an existing parent account is linked, or a new one is created.
+**Sign-up.** Teachers, therapists and parents sign up at `/register`; a parent adds their children (name, age, username and PIN) in the same form. Nobody can log in until the admin approves. Approving a parent approves their children too, and the admin picks each child's class at that point.
+
+**Tasks and days.** A task is for one day, or every day from a start date to an optional end date. A game task is done for a day when the student finishes the game that day; a speech task when they practice the set number of words. A one-day task still not done shows on the student's list as late, and counts as done if finished later. A student's tasks count from the day they joined their class.
+
+**Free play.** Free-play games, speech practice and the Buddy AI chat are hidden from students for now. Students open games and speech practice only from a task. To bring free play back, set `FREE_PLAY_FOR_STUDENTS` to `true` in `src/lib/features.ts`.
 
 ## Running locally
 
@@ -47,10 +51,13 @@ npm run dev:local    # API on http://localhost:5000
 ### Demo accounts (after `npm run seed`)
 
 - Grown-ups, password `password123`: `admin@example.com`, `teacher@example.com`, `therapist@example.com`, `parent@example.com`, `emma@example.com`
-- Kids, PIN `1234`: `leo`, `mia`, `noah`
+- Students, PIN `1234`: `leo`, `mia`, `noah`
+- Waiting for approval: `bilal@example.com` (teacher) and `sara@example.com` (parent, with student `zara`)
+- About 60 days of task history, so the reports and stats tables have data
 
 ## Where things live
 
 - `server/lib/access.js` holds who can see which child or class. Every data route uses it.
 - `server/lib/activities.js` and `src/lib/activities.ts` list the assignable activities. Keep the two in sync.
 - An assignment link (`/games?play=…&level=…&assignment=…` or `/speech?assignment=…`) tags the result with the assignment. That is how the progress screens work out "done".
+- `server/lib/progress.js` holds the report maths: which days a task is due, its status on a day, day reports and the stats tables. The browser sends its timezone offset so days match the viewer's calendar.

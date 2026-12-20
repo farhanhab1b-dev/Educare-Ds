@@ -6,6 +6,7 @@ const User = require('../models/User');
 const Assignment = require('../models/Assignment');
 const { ACTIVITIES } = require('../lib/activities');
 const { canViewClass, isStaffOfClass } = require('../lib/access');
+const { isDay, assignmentSummary } = require('../lib/progress');
 
 router.use(auth);
 
@@ -18,25 +19,32 @@ router.get('/', async (req, res) => {
       return res.status(403).json({ message: 'Access denied' });
     }
     const items = await Assignment.find({ classId })
-      .sort({ createdAt: -1 })
+      .sort({ startDate: -1, createdAt: -1 })
       .populate('assignedBy', 'name role');
-    res.json(items);
+    res.json(items.map(assignmentSummary));
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 });
 
 // POST /api/assignments — teacher/therapist of the class
-// { classId, activity, level?, title?, instructions?, targetCount?, dueDate? }
+// { classId, activity, level?, title?, instructions?, targetCount?,
+//   repeat: 'once'|'daily', startDate: 'YYYY-MM-DD', endDate?: 'YYYY-MM-DD' (daily only) }
 router.post('/', requireRole(...User.STAFF_ROLES), async (req, res) => {
   try {
-    const { classId, activity, level, title, instructions, targetCount, dueDate } = req.body;
+    const { classId, activity, level, title, instructions, targetCount, startDate } = req.body;
+    const repeat = req.body.repeat === 'daily' ? 'daily' : 'once';
+    const endDate = repeat === 'daily' && req.body.endDate ? req.body.endDate : null;
     if (!classId || !activity) return res.status(400).json({ message: 'classId and activity are required' });
     if (!(await isStaffOfClass(req.user, classId))) {
       return res.status(403).json({ message: 'You are not assigned to this class' });
     }
     const def = ACTIVITIES.find((a) => a.key === activity);
     if (!def) return res.status(400).json({ message: 'Unknown activity' });
+    if (!isDay(startDate)) return res.status(400).json({ message: 'Pick the day the task starts (YYYY-MM-DD)' });
+    if (endDate && (!isDay(endDate) || endDate < startDate)) {
+      return res.status(400).json({ message: 'The end date must be on or after the start date' });
+    }
 
     const assignment = await Assignment.create({
       classId,
@@ -45,11 +53,13 @@ router.post('/', requireRole(...User.STAFF_ROLES), async (req, res) => {
       title: (title && String(title).trim()) || def.title,
       instructions: instructions || '',
       targetCount: def.kind === 'speech' ? Number(targetCount) || 5 : 1,
-      dueDate: dueDate || null,
+      repeat,
+      startDate,
+      endDate,
       assignedBy: req.user.id,
     });
     await assignment.populate('assignedBy', 'name role');
-    res.status(201).json(assignment);
+    res.status(201).json(assignmentSummary(assignment));
   } catch (err) {
     if (err.name === 'ValidationError') return res.status(400).json({ message: err.message });
     console.error('Create assignment error:', err);

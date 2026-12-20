@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import type { ChildProfile, GameScore, ScheduleItem, SpeechAttempt, Role } from '@/lib/store';
-import type { Assignment, AssignmentWithStatus, AssignmentStatus, AssignmentResult, Level } from '@/lib/activities';
+import { TZ, type Assignment, type DayTask, type AssignmentStatus, type AssignmentResult, type Level } from '@/lib/activities';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -27,27 +27,65 @@ export interface ClassDetail {
   children?: ChildProfile[];
 }
 
+/** One child's report for one day */
+export interface DayReport {
+  date: string;
+  tasks: DayTask[];
+  total: number;
+  done: number;
+  pending: number;
+  gamesPlayed: number;
+  avgGamePercent: number | null;
+  speechAttempts: number;
+  avgSpeechScore: number | null;
+}
+
 export interface ChildProgress {
   child: ChildProfile;
   class: { _id: string; name: string; description: string; staff: StaffSummary[] } | null;
-  assignments: AssignmentWithStatus[];
+  today: DayReport;
   scores: GameScore[];
   speech: SpeechAttempt[];
   schedule: ScheduleItem[];
 }
 
-export interface ClassProgressRow {
-  child: ChildProfile;
-  completed: number;
+export type Period = 'day' | 'week' | 'month' | 'year';
+
+/** One row of a stats table. `key` is a day, the Monday of a week, 'YYYY-MM' or 'YYYY'. */
+export interface StatsRow {
+  key: string;
+  assigned: number;
+  done: number;
+  pending: number;
+  completion: number | null;
   gamesPlayed: number;
   avgGamePercent: number | null;
+  speechAttempts: number;
   avgSpeechScore: number | null;
-  assignments: Record<string, { status: AssignmentStatus; result: AssignmentResult | null }>;
 }
 
-export interface ClassProgress {
-  assignments: Assignment[];
-  rows: ClassProgressRow[];
+export interface ClassDayRow {
+  child: ChildProfile;
+  done: number;
+  total: number;
+  gamesPlayed: number;
+  avgGamePercent: number | null;
+  speechAttempts: number;
+  avgSpeechScore: number | null;
+  tasks: Record<string, { status: AssignmentStatus; result: AssignmentResult | null }>;
+}
+
+export interface ClassDay {
+  date: string;
+  tasks: Assignment[];
+  rows: ClassDayRow[];
+}
+
+export interface ClassStats {
+  period: Period;
+  key: string;
+  rows: StatsRow[];
+  students: (StatsRow & { child: ChildProfile })[];
 }
 
 export interface AdminAccount {
@@ -62,6 +100,13 @@ export interface AdminAccount {
   speechDifficulty?: string;
   parentId?: string | null;
   classId?: string | null;
+  status?: 'pending' | 'active';
+  createdAt?: string;
+}
+
+/** A sign-up waiting for the admin; a parent's children come with it. */
+export interface PendingSignup extends AdminAccount {
+  children: AdminAccount[];
 }
 
 export interface AdminOverview {
@@ -69,6 +114,7 @@ export interface AdminOverview {
   staff: AdminAccount[];
   parents: AdminAccount[];
   children: AdminAccount[];
+  pending: PendingSignup[];
 }
 
 // ─── Classes, assignments, progress ──────────────────────────────────────────
@@ -88,20 +134,55 @@ export function useClassDetail(classId?: string) {
   });
 }
 
-export function useClassProgress(classId?: string) {
-  return useQuery<ClassProgress>({
-    queryKey: ['progress', 'class', classId],
-    queryFn: async () => (await api.get(`/progress/class/${classId}`)).data,
+const tz = { tz: TZ };
+
+export function useClassAssignments(classId?: string) {
+  return useQuery<Assignment[]>({
+    queryKey: ['progress', 'assignments', classId],
+    queryFn: async () => (await api.get('/assignments', { params: { classId } })).data,
     enabled: !!classId,
+  });
+}
+
+export function useClassDay(classId?: string, date?: string) {
+  return useQuery<ClassDay>({
+    queryKey: ['progress', 'class', classId, 'day', date],
+    queryFn: async () => (await api.get(`/progress/class/${classId}`, { params: { date, ...tz } })).data,
+    enabled: !!classId && !!date,
+  });
+}
+
+export function useClassStats(classId: string | undefined, period: Period, key?: string) {
+  return useQuery<ClassStats>({
+    queryKey: ['progress', 'class', classId, 'stats', period, key],
+    queryFn: async () => (await api.get(`/progress/class/${classId}/stats`, { params: { period, key, ...tz } })).data,
+    enabled: !!classId,
+    placeholderData: (prev) => (prev?.period === period ? prev : undefined),
   });
 }
 
 export function useChildProgress(childId?: string) {
   return useQuery<ChildProgress>({
     queryKey: ['progress', 'child', childId],
-    queryFn: async () => (await api.get(`/progress/child/${childId}`)).data,
+    queryFn: async () => (await api.get(`/progress/child/${childId}`, { params: tz })).data,
     enabled: !!childId,
     staleTime: 15_000,
+  });
+}
+
+export function useChildDay(childId?: string, date?: string) {
+  return useQuery<DayReport>({
+    queryKey: ['progress', 'child', childId, 'day', date],
+    queryFn: async () => (await api.get(`/progress/child/${childId}/day`, { params: { date, ...tz } })).data,
+    enabled: !!childId && !!date,
+  });
+}
+
+export function useChildStats(childId: string | undefined, period: Period) {
+  return useQuery<{ period: Period; rows: StatsRow[] }>({
+    queryKey: ['progress', 'child', childId, 'stats', period],
+    queryFn: async () => (await api.get(`/progress/child/${childId}/stats`, { params: { period, ...tz } })).data,
+    enabled: !!childId,
   });
 }
 
@@ -112,7 +193,9 @@ export interface NewAssignment {
   title?: string;
   instructions?: string;
   targetCount?: number;
-  dueDate?: string | null;
+  repeat: 'once' | 'daily';
+  startDate: string;
+  endDate?: string | null;
 }
 
 export function useCreateAssignment() {

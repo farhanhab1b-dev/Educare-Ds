@@ -1,48 +1,45 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  AssignmentWithStatus, getActivity, assignmentLink, resultLabel, STATUS_STYLE, LEVEL_LABEL,
+  type DayTask, getActivity, assignmentLink, resultLabel, scheduleLabel, relativeDay, STATUS_STYLE, LEVEL_LABEL,
 } from '@/lib/activities';
 
-const formatDate = (d: string) => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-
-function StatusPill({ a }: { a: AssignmentWithStatus }) {
-  const s = STATUS_STYLE[a.status];
+function StatusPill({ t }: { t: DayTask }) {
+  const s = STATUS_STYLE[t.status];
   return <span className={`px-2.5 py-1 rounded-full text-xs font-heading font-bold whitespace-nowrap ${s.className}`}>{s.label}</span>;
 }
 
 /**
- * Assignments for one child.
- *  - variant "kid": big tappable cards with a Play button (child's own home)
- *  - variant "report": compact rows with results (parent / staff reports)
+ * One child's tasks for one day.
+ *  - variant "kid": big tappable cards with a Play button (the child's own "today")
+ *  - variant "report": compact rows with results (reports for any day)
  */
 export default function AssignmentList({
-  assignments,
+  tasks,
   variant,
+  emptyText,
 }: {
-  assignments: AssignmentWithStatus[];
+  tasks: DayTask[];
   variant: 'kid' | 'report';
+  emptyText?: string;
 }) {
-  if (!assignments.length) {
+  if (!tasks.length) {
     return (
       <p className="text-center text-muted-foreground py-6 font-heading">
-        {variant === 'kid' ? 'No exercises yet. Play any game you like! 🎮' : 'No exercises assigned yet.'}
+        {emptyText ?? (variant === 'kid' ? 'No tasks today. 🎉' : 'No tasks on this day.')}
       </p>
     );
   }
 
   if (variant === 'kid') {
-    // To-do first, then done
-    const sorted = [...assignments].sort(
-      (a, b) => Number(a.status === 'completed') - Number(b.status === 'completed')
-    );
     return (
       <div className="grid sm:grid-cols-2 gap-4">
-        {sorted.map((a, i) => {
+        {tasks.map((t, i) => {
+          const a = t.assignment;
           const act = getActivity(a.activity);
-          const done = a.status === 'completed';
+          const done = t.status === 'completed';
           return (
-            <motion.div key={a._id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
+            <motion.div key={`${a._id}-${t.day}`} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
               <Link
                 to={assignmentLink(a)}
                 className={`flex items-center gap-4 p-5 rounded-3xl border-4 shadow-md transition-all hover:scale-[1.02] ${
@@ -53,7 +50,14 @@ export default function AssignmentList({
                 <div className="flex-1 min-w-0">
                   <p className="font-heading font-extrabold text-lg leading-tight">{a.title}</p>
                   {a.instructions && <p className="text-sm text-muted-foreground mt-0.5">{a.instructions}</p>}
-                  <div className="mt-2"><StatusPill a={a} /></div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <StatusPill t={t} />
+                    {t.late && (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-heading font-bold bg-destructive/10 text-destructive">
+                        From {relativeDay(t.day)}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <span className="text-3xl shrink-0">{done ? '🔁' : '▶️'}</span>
               </Link>
@@ -69,18 +73,19 @@ export default function AssignmentList({
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-muted-foreground border-b border-border">
-            <th className="py-2 pr-3 font-heading">Exercise</th>
+            <th className="py-2 pr-3 font-heading">Task</th>
             <th className="py-2 pr-3 font-heading">Assigned by</th>
-            <th className="py-2 pr-3 font-heading">Due</th>
+            <th className="py-2 pr-3 font-heading">When</th>
             <th className="py-2 pr-3 font-heading">Status</th>
             <th className="py-2 font-heading">Result</th>
           </tr>
         </thead>
         <tbody>
-          {assignments.map((a) => {
+          {tasks.map((t) => {
+            const a = t.assignment;
             const act = getActivity(a.activity);
             return (
-              <tr key={a._id} className="border-b border-border/60 last:border-0">
+              <tr key={`${a._id}-${t.day}`} className="border-b border-border/60 last:border-0">
                 <td className="py-2.5 pr-3">
                   <span className="mr-1.5">{act.emoji}</span>
                   <span className="font-heading font-semibold">{a.title}</span>
@@ -89,9 +94,11 @@ export default function AssignmentList({
                 <td className="py-2.5 pr-3 text-muted-foreground">
                   {a.assignedBy ? `${a.assignedBy.name} (${a.assignedBy.role})` : '—'}
                 </td>
-                <td className="py-2.5 pr-3 text-muted-foreground">{a.dueDate ? formatDate(a.dueDate) : '—'}</td>
-                <td className="py-2.5 pr-3"><StatusPill a={a} /></td>
-                <td className="py-2.5 font-heading font-semibold">{resultLabel(a)}</td>
+                <td className="py-2.5 pr-3 text-muted-foreground">
+                  {t.late ? <span className="text-destructive">Late · from {relativeDay(t.day)}</span> : scheduleLabel(a)}
+                </td>
+                <td className="py-2.5 pr-3"><StatusPill t={t} /></td>
+                <td className="py-2.5 font-heading font-semibold">{resultLabel(a.activity, t.result)}</td>
               </tr>
             );
           })}

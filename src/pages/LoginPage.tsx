@@ -59,8 +59,10 @@ function AdultLogin() {
           {loading ? '🌀 Logging in...' : 'Log In 🚀'}
         </Button>
       </form>
-      <p className="text-center text-xs text-muted-foreground mt-6">
-        For parents, teachers, therapists and admins. Accounts are created by your school admin.
+      <p className="text-center text-sm text-muted-foreground mt-6">
+        New teacher, therapist or parent?{' '}
+        <Link to="/register" className="font-heading font-bold text-primary hover:underline">Sign up</Link>
+        <span className="block text-xs mt-1">The school admin approves every new account.</span>
       </p>
     </>
   );

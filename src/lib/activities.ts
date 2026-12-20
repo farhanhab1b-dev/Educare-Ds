@@ -50,9 +50,11 @@ export interface Assignment {
   title: string;
   instructions: string;
   targetCount: number;
-  dueDate: string | null;
+  /** 'once' = for startDate only; 'daily' = every day from startDate to endDate (null = no end) */
+  repeat: 'once' | 'daily';
+  startDate: string; // YYYY-MM-DD
+  endDate: string | null;
   assignedBy: { _id: string; name: string; role: string } | null;
-  createdAt: string;
 }
 
 export type AssignmentStatus = 'not-started' | 'in-progress' | 'completed';
@@ -68,9 +70,58 @@ export interface AssignmentResult {
   avgScore?: number | null;
 }
 
-export interface AssignmentWithStatus extends Assignment {
+/** One task on one day for one child. `late` = a one-day task from an earlier day, still not done. */
+export interface DayTask {
+  assignment: Assignment;
+  day: string;
+  late: boolean;
   status: AssignmentStatus;
   result: AssignmentResult | null;
+}
+
+// ─── Days ─────────────────────────────────────────────────────────────────────
+// Days are 'YYYY-MM-DD' on the viewer's calendar; the server is told our timezone.
+
+export const TZ = new Date().getTimezoneOffset();
+
+export function toDayKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export const todayKey = () => toDayKey(new Date());
+
+export function shiftDay(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return toDayKey(new Date(y, m - 1, d + n));
+}
+
+/** "Sat, 20 Dec" (adds the year when it isn't this year) */
+export function formatDay(day: string, opts: { weekday?: boolean } = { weekday: true }): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  return date.toLocaleDateString(undefined, {
+    weekday: opts.weekday ? 'short' : undefined,
+    day: 'numeric',
+    month: 'short',
+    year: y === new Date().getFullYear() ? undefined : 'numeric',
+  });
+}
+
+export function relativeDay(day: string): string {
+  const today = todayKey();
+  if (day === today) return 'Today';
+  if (day === shiftDay(today, -1)) return 'Yesterday';
+  return formatDay(day);
+}
+
+/** "Every day from 3 Dec" / "Every day, 3 Dec – 10 Jan" / "Sat, 20 Dec" */
+export function scheduleLabel(a: Pick<Assignment, 'repeat' | 'startDate' | 'endDate'>): string {
+  if (a.repeat !== 'daily') return relativeDay(a.startDate);
+  const from = formatDay(a.startDate, { weekday: false });
+  return a.endDate ? `Every day, ${from} – ${formatDay(a.endDate, { weekday: false })}` : `Every day from ${from}`;
 }
 
 // Where a child goes to do an assignment.
@@ -79,13 +130,13 @@ export function assignmentLink(a: Pick<Assignment, '_id' | 'activity' | 'level'>
   return `/games?play=${a.activity}&level=${a.level}&assignment=${a._id}`;
 }
 
-export function resultLabel(a: { activity: string; result: AssignmentResult | null }): string {
-  if (!a.result) return '—';
-  if (getActivity(a.activity).kind === 'speech') {
-    const avg = a.result.avgScore != null ? ` · avg ${a.result.avgScore}%` : '';
-    return `${a.result.attempts}/${a.result.target} words${avg}`;
+export function resultLabel(activity: string, result: AssignmentResult | null): string {
+  if (!result) return '—';
+  if (getActivity(activity).kind === 'speech') {
+    const avg = result.avgScore != null ? ` · avg ${result.avgScore}%` : '';
+    return `${result.attempts}/${result.target} words${avg}`;
   }
-  return `${a.result.score}/${a.result.maxScore} (${a.result.percent}%)`;
+  return `${result.score}/${result.maxScore} (${result.percent}%)`;
 }
 
 export const STATUS_STYLE: Record<AssignmentStatus, { label: string; className: string }> = {

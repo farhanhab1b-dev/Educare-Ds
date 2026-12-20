@@ -2,6 +2,7 @@ import { ReactNode, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth, homeFor } from '@/lib/auth-context';
 import type { Role } from '@/lib/store';
+import { FREE_PLAY_FOR_STUDENTS } from '@/lib/features';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home, Gamepad2, Mic, Bot, CalendarDays, BarChart3,
@@ -12,11 +13,15 @@ interface NavItem { path: string; label: string; icon: LucideIcon; color: string
 
 const NAV: Record<Role, NavItem[]> = {
   child: [
-    { path: '/home', label: 'My Work', icon: Home, color: 'text-game-teal' },
-    { path: '/games', label: 'Games', icon: Gamepad2, color: 'text-game-green' },
-    { path: '/speech', label: 'Speech', icon: Mic, color: 'text-game-orange' },
-    { path: '/companion', label: 'Buddy', icon: Bot, color: 'text-game-purple' },
-    { path: '/schedule', label: 'Schedule', icon: CalendarDays, color: 'text-game-blue' },
+    { path: '/home', label: 'My Tasks', icon: Home, color: 'text-game-teal' },
+    { path: '/my-reports', label: 'My Reports', icon: BarChart3, color: 'text-game-pink' },
+    ...(FREE_PLAY_FOR_STUDENTS
+      ? [
+          { path: '/games', label: 'Games', icon: Gamepad2, color: 'text-game-green' },
+          { path: '/speech', label: 'Speech', icon: Mic, color: 'text-game-orange' },
+          { path: '/companion', label: 'Buddy', icon: Bot, color: 'text-game-purple' },
+        ]
+      : []),
   ],
   parent: [
     { path: '/home', label: 'Home', icon: Home, color: 'text-game-teal' },

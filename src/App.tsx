@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, useSearchParams } from "react-router-dom";
+import { FREE_PLAY_FOR_STUDENTS } from "@/lib/features";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -7,6 +8,8 @@ import { AuthProvider, useAuth, homeFor } from "@/lib/auth-context";
 import type { Role } from "@/lib/store";
 import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
+import RegisterPage from "./pages/RegisterPage";
+import StudentReportsPage from "./pages/StudentReportsPage";
 import HomePage from "./pages/HomePage";
 import GamesPage from "./pages/GamesPage";
 import SpeechPracticePage from "./pages/SpeechPracticePage";
@@ -44,6 +47,14 @@ function ProtectedRoute({ roles, children }: { roles?: Role[]; children: React.R
   return <>{children}</>;
 }
 
+// While free play is off, students reach games and speech practice only from a task
+// (the link carries ?assignment=...); anything else goes back to their tasks.
+function TaskOnly({ children }: { children: React.ReactNode }) {
+  const [params] = useSearchParams();
+  if (!FREE_PLAY_FOR_STUDENTS && !params.get('assignment')) return <Navigate to="/home" replace />;
+  return <>{children}</>;
+}
+
 function AppRoutes() {
   const { isAuthenticated, isLoading, user } = useAuth();
   if (isLoading) return null;
@@ -53,18 +64,23 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={isAuthenticated ? <Navigate to={home} replace /> : <LandingPage />} />
       <Route path="/login" element={isAuthenticated ? <Navigate to={home} replace /> : <LoginPage />} />
+      <Route path="/register" element={isAuthenticated ? <Navigate to={home} replace /> : <RegisterPage />} />
 
       {/* Parent & child */}
       <Route path="/home" element={<ProtectedRoute roles={FAMILY}><HomePage /></ProtectedRoute>} />
-      <Route path="/schedule" element={<ProtectedRoute roles={FAMILY}><SchedulePage /></ProtectedRoute>} />
 
       {/* Child */}
-      <Route path="/games" element={<ProtectedRoute roles={CHILD}><GamesPage /></ProtectedRoute>} />
-      <Route path="/speech" element={<ProtectedRoute roles={CHILD}><SpeechPracticePage /></ProtectedRoute>} />
-      <Route path="/companion" element={<ProtectedRoute roles={CHILD}><CompanionPage /></ProtectedRoute>} />
+      <Route path="/my-reports" element={<ProtectedRoute roles={CHILD}><StudentReportsPage /></ProtectedRoute>} />
+      <Route path="/games" element={<ProtectedRoute roles={CHILD}><TaskOnly><GamesPage /></TaskOnly></ProtectedRoute>} />
+      <Route path="/speech" element={<ProtectedRoute roles={CHILD}><TaskOnly><SpeechPracticePage /></TaskOnly></ProtectedRoute>} />
+      <Route
+        path="/companion"
+        element={<ProtectedRoute roles={CHILD}>{FREE_PLAY_FOR_STUDENTS ? <CompanionPage /> : <Navigate to="/home" replace />}</ProtectedRoute>}
+      />
 
       {/* Parent */}
       <Route path="/dashboard" element={<ProtectedRoute roles={PARENT}><DashboardPage /></ProtectedRoute>} />
+      <Route path="/schedule" element={<ProtectedRoute roles={PARENT}><SchedulePage /></ProtectedRoute>} />
 
       {/* Teacher & therapist */}
       <Route path="/classes" element={<ProtectedRoute roles={STAFF}><ClassesPage /></ProtectedRoute>} />
@@ -74,7 +90,6 @@ function AppRoutes() {
       {/* Admin */}
       <Route path="/admin" element={<ProtectedRoute roles={ADMIN}><AdminPage /></ProtectedRoute>} />
 
-      <Route path="/register" element={<Navigate to="/login" replace />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );

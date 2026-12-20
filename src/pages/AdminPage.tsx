@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Trash2, KeyRound } from 'lucide-react';
+import { Plus, Trash2, KeyRound, Check, X } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import api from '@/lib/api';
-import { useAdminOverview, useAdminAction, apiError, type AdminOverview } from '@/hooks/useSchool';
+import { useAdminOverview, useAdminAction, apiError, type AdminOverview, type PendingSignup } from '@/hooks/useSchool';
 
-type Tab = 'classes' | 'children' | 'staff';
+type Tab = 'approvals' | 'classes' | 'children' | 'staff';
 
 const selectClass = 'w-full mt-1.5 h-11 rounded-xl border border-input bg-background px-3 text-sm';
 const avatars = ['🧒', '👧', '👦', '🧒🏽', '👧🏻', '👦🏾', '🧒🏼', '👧🏿'];
@@ -51,6 +51,116 @@ function StaffPicker({ staff, value, onChange }: { staff: AdminOverview['staff']
           </button>
         );
       })}
+    </div>
+  );
+}
+
+// ─── Approvals tab ────────────────────────────────────────────────────────────
+// Sign-ups wait here. Approving a teacher/therapist can put them in classes;
+// approving a parent approves their children too, each into a class.
+function SignupCard({ p, data }: { p: PendingSignup; data: AdminOverview }) {
+  const isStaff = p.role === 'teacher' || p.role === 'therapist';
+  const [classIds, setClassIds] = useState<string[]>([]);
+  const [childClass, setChildClass] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+
+  const approve = useAdminAction(() =>
+    api.post(`/admin/registrations/${p._id}/approve`, isStaff ? { classIds } : { children: childClass })
+  );
+  const reject = useAdminAction(() => api.post(`/admin/registrations/${p._id}/reject`));
+  const onError = (err: unknown) => setError(apiError(err));
+
+  return (
+    <motion.div layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+      className="bg-card rounded-2xl border-2 border-game-orange/30 p-5 shadow-sm">
+      <div className="flex items-start gap-3">
+        <span className="text-3xl">{p.role === 'parent' ? '👨‍👩‍👧' : p.role === 'therapist' ? '👩‍⚕️' : '🧑‍🏫'}</span>
+        <div className="flex-1 min-w-0">
+          <p className="font-heading font-extrabold text-lg">
+            {p.name} <span className="text-xs font-normal text-muted-foreground capitalize">{p.role}</span>
+          </p>
+          <p className="text-sm text-muted-foreground truncate">
+            {p.email}{p.createdAt && ` · signed up ${new Date(p.createdAt).toLocaleDateString()}`}
+          </p>
+        </div>
+      </div>
+
+      {isStaff && (
+        <div className="mt-4">
+          <Label className="font-heading font-semibold text-sm">Assign to classes (optional)</Label>
+          <div className="flex flex-wrap gap-2 mt-1.5">
+            {data.classes.length === 0 && <span className="text-sm text-muted-foreground">No classes yet.</span>}
+            {data.classes.map((c) => {
+              const on = classIds.includes(c._id);
+              return (
+                <button key={c._id} type="button"
+                  onClick={() => setClassIds(on ? classIds.filter((id) => id !== c._id) : [...classIds, c._id])}
+                  className={`px-3 py-1.5 rounded-xl border-2 text-sm font-heading font-semibold ${
+                    on ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:border-primary/30'
+                  }`}>
+                  🏫 {c.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {!isStaff && (
+        <div className="mt-4 space-y-2">
+          <Label className="font-heading font-semibold text-sm">Children: enroll each in a class</Label>
+          {p.children.length === 0 && <p className="text-sm text-muted-foreground">No children in this sign-up.</p>}
+          {p.children.map((k) => (
+            <div key={k._id} className="flex items-center gap-3 p-3 rounded-xl bg-muted/40">
+              <span className="text-2xl">{k.avatar || '🧒'}</span>
+              <div className="flex-1 min-w-0">
+                <p className="font-heading font-bold">{k.name}</p>
+                <p className="text-xs text-muted-foreground">@{k.username} · age {k.age}</p>
+              </div>
+              <select value={childClass[k._id] ?? ''} aria-label={`Class for ${k.name}`}
+                onChange={(e) => setChildClass({ ...childClass, [k._id]: e.target.value })}
+                className="h-9 rounded-xl border border-input bg-background px-2 text-sm">
+                <option value="">No class yet</option>
+                {data.classes.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
+              </select>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {error && <p className="text-sm text-destructive mt-3">{error}</p>}
+      <div className="flex gap-2 mt-4">
+        <Button className="flex-1 rounded-xl font-heading font-bold gap-1.5 bg-success hover:bg-success/90"
+          disabled={approve.isPending || reject.isPending}
+          onClick={() => { setError(''); approve.mutate(undefined, { onError }); }}>
+          <Check className="w-4 h-4" /> Approve{p.children.length ? ` (with ${p.children.length} ${p.children.length === 1 ? 'child' : 'children'})` : ''}
+        </Button>
+        <Button variant="outline" className="rounded-xl font-heading gap-1.5 text-destructive border-destructive/30"
+          disabled={approve.isPending || reject.isPending}
+          onClick={() => {
+            if (confirm(`Reject ${p.name}'s sign-up? It will be deleted.`)) { setError(''); reject.mutate(undefined, { onError }); }
+          }}>
+          <X className="w-4 h-4" /> Reject
+        </Button>
+      </div>
+    </motion.div>
+  );
+}
+
+function ApprovalsTab({ data }: { data: AdminOverview }) {
+  if (!data.pending.length) {
+    return (
+      <div className="text-center py-12 text-muted-foreground">
+        <span className="text-5xl block mb-3">✅</span>
+        <p className="font-heading">No sign-ups waiting for approval.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <AnimatePresence>
+        {data.pending.map((p) => <SignupCard key={p._id} p={p} data={data} />)}
+      </AnimatePresence>
     </div>
   );
 }
@@ -352,7 +462,7 @@ function StaffTab({ data }: { data: AdminOverview }) {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function AdminPage() {
-  const [tab, setTab] = useState<Tab>('classes');
+  const [tab, setTab] = useState<Tab>('approvals');
   const { data, isLoading, error } = useAdminOverview();
 
   return (
@@ -361,7 +471,7 @@ export default function AdminPage() {
         <div className="text-center mb-6">
           <span className="text-5xl block mb-2">⚙️</span>
           <h1 className="font-heading font-bold text-3xl">Manage School</h1>
-          <p className="text-muted-foreground mt-1">Classes, children, parents, teachers and therapists</p>
+          <p className="text-muted-foreground mt-1">Approve sign-ups, create classes, assign teachers and enroll students</p>
         </div>
 
         {data && (
@@ -383,6 +493,7 @@ export default function AdminPage() {
 
         <div className="flex gap-2 mb-6 bg-muted p-1 rounded-2xl">
           {([
+            { key: 'approvals' as Tab, label: `⏳ Approvals${data?.pending.length ? ` (${data.pending.length})` : ''}` },
             { key: 'classes' as Tab, label: '🏫 Classes' },
             { key: 'children' as Tab, label: '👶 Children' },
             { key: 'staff' as Tab, label: '🧑‍🏫 Staff' },
@@ -398,6 +509,7 @@ export default function AdminPage() {
 
         {isLoading && <p className="text-center text-muted-foreground animate-pulse py-12 font-heading">Loading...</p>}
         {error && <p className="text-center text-destructive py-6">Failed to load school data.</p>}
+        {data && tab === 'approvals' && <ApprovalsTab data={data} />}
         {data && tab === 'classes' && <ClassesTab data={data} />}
         {data && tab === 'children' && <ChildrenTab data={data} />}
         {data && tab === 'staff' && <StaffTab data={data} />}

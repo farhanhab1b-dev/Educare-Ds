@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -6,9 +6,11 @@ import {
 } from 'recharts';
 import { Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import AssignmentList from '@/components/AssignmentList';
-import { useChildProgress, type ChildProgress } from '@/hooks/useSchool';
-import { getActivity, resultLabel, STATUS_STYLE } from '@/lib/activities';
+import { ChildDayReport, ChildStats, PERIOD_LABEL, periodRowLabel } from '@/components/reports';
+import {
+  useChildDay, useChildProgress, useChildStats, type ChildProgress, type DayReport, type Period, type StatsRow,
+} from '@/hooks/useSchool';
+import { getActivity, relativeDay, resultLabel, STATUS_STYLE, todayKey } from '@/lib/activities';
 
 const COLORS = [
   'hsl(210, 90%, 55%)',
@@ -23,8 +25,14 @@ const prettyGame = (type: string) =>
   type.replace(/-(easy|medium|hard)$/, '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 // ─── Printable version ───────────────────────────────────────────────────────
-function PrintReport({ data, gameData }: { data: ChildProgress; gameData: { name: string; avg: number; sessions: number }[] }) {
-  const { child, speech, schedule, assignments } = data;
+function PrintReport({ data, gameData, day, period, stats }: {
+  data: ChildProgress;
+  gameData: { name: string; avg: number; sessions: number }[];
+  day?: DayReport;
+  period: Period;
+  stats?: StatsRow[];
+}) {
+  const { child, speech, schedule } = data;
   const completedTasks = schedule.filter((i) => i.completed).length;
   const avgSpeech = speech.length ? Math.round(speech.reduce((a, s) => a + s.score, 0) / speech.length) : 0;
   const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -53,7 +61,7 @@ function PrintReport({ data, gameData }: { data: ChildProgress; gameData: { name
         <h2 className="print-section-title">Summary</h2>
         <table className="print-table">
           <tbody>
-            <tr><td className="print-label">Exercises completed</td><td>{assignments.filter((a) => a.status === 'completed').length} / {assignments.length}</td></tr>
+            <tr><td className="print-label">Today's tasks done</td><td>{data.today.done} / {data.today.total}</td></tr>
             <tr><td className="print-label">Games played</td><td>{data.scores.length}</td></tr>
             <tr><td className="print-label">Words practiced</td><td>{speech.length}</td></tr>
             <tr><td className="print-label">Avg speech score</td><td>{avgSpeech}%</td></tr>
@@ -62,18 +70,40 @@ function PrintReport({ data, gameData }: { data: ChildProgress; gameData: { name
         </table>
       </div>
 
-      {assignments.length > 0 && (
+      {day && (
         <div className="print-section">
-          <h2 className="print-section-title">Class Exercises</h2>
+          <h2 className="print-section-title">Daily Report: {relativeDay(day.date)}</h2>
+          <p>Done {day.done} · Pending {day.pending} · Games {day.gamesPlayed} · Words {day.speechAttempts}</p>
+          {day.tasks.length > 0 && (
+            <table className="print-table print-table-full">
+              <thead><tr><th>Task</th><th>Assigned by</th><th>Status</th><th>Result</th></tr></thead>
+              <tbody>
+                {day.tasks.map((t) => (
+                  <tr key={`${t.assignment._id}-${t.day}`}>
+                    <td>{getActivity(t.assignment.activity).emoji} {t.assignment.title}{t.late ? ' (late)' : ''}</td>
+                    <td>{t.assignment.assignedBy?.name ?? '—'}</td>
+                    <td>{STATUS_STYLE[t.status].label}</td>
+                    <td>{resultLabel(t.assignment.activity, t.result)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {stats && stats.length > 0 && (
+        <div className="print-section">
+          <h2 className="print-section-title">{PERIOD_LABEL[period]} Stats</h2>
           <table className="print-table print-table-full">
-            <thead><tr><th>Exercise</th><th>Assigned by</th><th>Status</th><th>Result</th></tr></thead>
+            <thead><tr><th>Period</th><th>Assigned</th><th>Done</th><th>Pending</th><th>Completion</th><th>Avg game</th><th>Avg speech</th></tr></thead>
             <tbody>
-              {assignments.map((a) => (
-                <tr key={a._id}>
-                  <td>{getActivity(a.activity).emoji} {a.title}</td>
-                  <td>{a.assignedBy?.name ?? '—'}</td>
-                  <td>{STATUS_STYLE[a.status].label}</td>
-                  <td>{resultLabel(a)}</td>
+              {stats.map((r) => (
+                <tr key={r.key}>
+                  <td>{periodRowLabel(period, r.key)}</td><td>{r.assigned}</td><td>{r.done}</td><td>{r.pending}</td>
+                  <td>{r.completion ?? '—'}{r.completion != null && '%'}</td>
+                  <td>{r.avgGamePercent ?? '—'}{r.avgGamePercent != null && '%'}</td>
+                  <td>{r.avgSpeechScore ?? '—'}{r.avgSpeechScore != null && '%'}</td>
                 </tr>
               ))}
             </tbody>
@@ -117,6 +147,11 @@ function PrintReport({ data, gameData }: { data: ChildProgress; gameData: { name
 // ─── On-screen report ────────────────────────────────────────────────────────
 export default function ChildReport({ childId }: { childId: string }) {
   const { data, isLoading, error } = useChildProgress(childId);
+  const [day, setDay] = useState(todayKey);
+  const [period, setPeriod] = useState<Period>('week');
+  // Same queries as the sections below (shared cache); used for the printout.
+  const { data: dayData } = useChildDay(childId, day);
+  const { data: statsData } = useChildStats(childId, period);
 
   const gameData = useMemo(() => {
     const types: Record<string, { total: number; count: number }> = {};
@@ -132,12 +167,11 @@ export default function ChildReport({ childId }: { childId: string }) {
   if (isLoading) return <p className="text-center text-muted-foreground animate-pulse py-12 font-heading">Loading report...</p>;
   if (error || !data) return <p className="text-center text-destructive py-12 font-heading">Could not load this report.</p>;
 
-  const { child, scores, speech, schedule, assignments } = data;
+  const { child, scores, speech, schedule, today } = data;
   // Oldest -> newest, last 10
   const speechData = [...speech].reverse().slice(-10).map((a) => ({ word: a.word, score: a.score }));
   const avgSpeechScore = speech.length ? Math.round(speech.reduce((a, s) => a + s.score, 0) / speech.length) : 0;
   const completedTasks = schedule.filter((i) => i.completed).length;
-  const doneAssignments = assignments.filter((a) => a.status === 'completed').length;
   const activityDistribution = [
     { name: 'Games', value: scores.length },
     { name: 'Speech', value: speech.length },
@@ -146,7 +180,7 @@ export default function ChildReport({ childId }: { childId: string }) {
 
   return (
     <>
-      <PrintReport data={data} gameData={gameData} />
+      <PrintReport data={data} gameData={gameData} day={dayData} period={period} stats={statsData?.rows} />
 
       <div className="print:hidden">
         <div className="text-center mb-8 flex flex-col items-center">
@@ -164,8 +198,8 @@ export default function ChildReport({ childId }: { childId: string }) {
         {/* Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
           {[
-            { label: 'Exercises Done', value: `${doneAssignments}/${assignments.length}`, emoji: '📝', color: 'from-game-blue to-primary' },
-            { label: 'Games Played', value: scores.length, emoji: '🎮', color: 'from-game-green to-game-teal' },
+            { label: "Today's Tasks Done", value: `${today.done}/${today.total}`, emoji: '📝', color: 'from-game-blue to-primary' },
+            { label: 'Pending Today', value: today.pending, emoji: '⏳', color: 'from-game-green to-game-teal' },
             { label: 'Avg Speech Score', value: `${avgSpeechScore}%`, emoji: '🎤', color: 'from-game-orange to-game-yellow' },
             { label: 'Schedule Tasks', value: `${completedTasks}/${schedule.length}`, emoji: '✅', color: 'from-game-purple to-game-pink' },
           ].map((stat, i) => (
@@ -178,10 +212,22 @@ export default function ChildReport({ childId }: { childId: string }) {
           ))}
         </div>
 
-        {/* Class exercises */}
+        {/* Day-by-day */}
+        <div id="day-report" className="bg-card rounded-2xl p-6 shadow-md border-2 border-border mb-6 scroll-mt-24">
+          <ChildDayReport childId={childId} day={day} onDayChange={setDay} />
+        </div>
+
+        {/* Daily / weekly / monthly / yearly table */}
         <div className="bg-card rounded-2xl p-6 shadow-md border-2 border-border mb-6">
-          <h3 className="font-heading font-bold text-lg mb-4">📝 Class Exercises</h3>
-          <AssignmentList assignments={assignments} variant="report" />
+          <ChildStats
+            childId={childId}
+            period={period}
+            onPeriodChange={setPeriod}
+            onPickDay={(d) => {
+              setDay(d);
+              document.getElementById('day-report')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          />
         </div>
 
         <div className="grid md:grid-cols-2 gap-6">
@@ -246,7 +292,7 @@ export default function ChildReport({ childId }: { childId: string }) {
           </div>
 
           <div className="bg-card rounded-2xl p-6 shadow-md border-2 border-border">
-            <h3 className="font-heading font-bold text-lg mb-4">📅 Today's Schedule</h3>
+            <h3 className="font-heading font-bold text-lg mb-4">📅 Home Schedule</h3>
             {schedule.length > 0 ? (
               <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                 {schedule.map((item) => (

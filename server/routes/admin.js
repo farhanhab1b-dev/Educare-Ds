@@ -35,14 +35,17 @@ async function validClassId(classId) {
   return classId;
 }
 
-// GET /api/admin/overview — everything the admin screen needs in one call
+// GET /api/admin/overview — everything the admin screen needs in one call.
+// `pending` holds sign-ups waiting for approval; a parent's children are listed under them.
 router.get('/overview', async (req, res) => {
   try {
     const [classes, users] = await Promise.all([
       Class.find().sort({ name: 1 }),
       User.find({ role: { $ne: 'admin' } }).sort({ name: 1 }),
     ]);
-    const byRole = (role) => users.filter((u) => u.role === role).map(publicUser);
+    const active = users.filter((u) => u.status !== 'pending');
+    const pending = users.filter((u) => u.status === 'pending');
+    const byRole = (role) => active.filter((u) => u.role === role).map(publicUser);
     res.json({
       classes: classes.map((c) => ({
         _id: String(c._id),
@@ -50,12 +53,84 @@ router.get('/overview', async (req, res) => {
         description: c.description,
         staffIds: c.staffIds.map(String),
       })),
-      staff: users.filter((u) => User.STAFF_ROLES.includes(u.role)).map(publicUser),
+      staff: active.filter((u) => User.STAFF_ROLES.includes(u.role)).map(publicUser),
       parents: byRole('parent'),
       children: byRole('child'),
+      pending: pending
+        .filter((u) => u.role !== 'child')
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map((u) => ({
+          ...publicUser(u),
+          children: pending
+            .filter((c) => c.role === 'child' && String(c.parentId) === String(u._id))
+            .map(publicUser),
+        })),
     });
   } catch (err) {
     console.error('Admin overview error:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// ─── Sign-up approvals ──────────────────────────────────────────────────────
+
+// POST /api/admin/registrations/:id/approve
+//   teacher/therapist: { classIds?: [] }          -> also added to those classes
+//   parent:            { children?: { [childId]: classId } } -> the parent and all their
+//                      signed-up children are approved; each child goes into its class
+router.post('/registrations/:id/approve', async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Not found' });
+    const user = await User.findOne({ _id: req.params.id, status: 'pending', role: { $ne: 'child' } });
+    if (!user) return res.status(404).json({ message: 'No pending sign-up with that id' });
+
+    if (User.STAFF_ROLES.includes(user.role)) {
+      const classIds = Array.isArray(req.body.classIds) ? req.body.classIds : [];
+      for (const id of classIds) {
+        try {
+          await validClassId(id);
+        } catch (e) {
+          return bad(res, e.message);
+        }
+      }
+      user.status = 'active';
+      await user.save();
+      if (classIds.length) await Class.updateMany({ _id: { $in: classIds } }, { $addToSet: { staffIds: user._id } });
+    } else {
+      const placements = req.body.children && typeof req.body.children === 'object' ? req.body.children : {};
+      const kids = await User.find({ role: 'child', status: 'pending', parentId: user._id });
+      const classFor = {};
+      for (const kid of kids) {
+        try {
+          classFor[kid._id] = await validClassId(placements[String(kid._id)] || null);
+        } catch (e) {
+          return bad(res, `${kid.name}: ${e.message}`);
+        }
+      }
+      user.status = 'active';
+      await user.save();
+      for (const kid of kids) {
+        kid.status = 'active';
+        kid.classId = classFor[kid._id];
+        await kid.save();
+      }
+    }
+    res.json({ message: `${user.name} approved` });
+  } catch (err) {
+    console.error('Approve error:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// POST /api/admin/registrations/:id/reject — deletes the sign-up (and a parent's children)
+router.post('/registrations/:id/reject', async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Not found' });
+    const user = await User.findOneAndDelete({ _id: req.params.id, status: 'pending', role: { $ne: 'child' } });
+    if (!user) return res.status(404).json({ message: 'No pending sign-up with that id' });
+    await User.deleteMany({ role: 'child', status: 'pending', parentId: user._id });
+    res.json({ message: `${user.name}'s sign-up was rejected` });
+  } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 });
@@ -182,6 +257,9 @@ router.post('/children', async (req, res) => {
     let parentCreated = false;
     if (parentUser && parentUser.role !== 'parent') {
       return bad(res, 'That email belongs to a non-parent account');
+    }
+    if (parentUser && parentUser.status === 'pending') {
+      return bad(res, 'That parent signed up and is waiting for approval: approve them first');
     }
     if (!parentUser) {
       if (!parent.name || !parent.password) {

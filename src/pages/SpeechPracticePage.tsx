@@ -29,7 +29,9 @@ export default function SpeechPracticePage() {
   const [params] = useSearchParams();
   const assignmentId = params.get('assignment');
   const { data: progress } = useChildProgress(assignmentId ? activeChild?._id : undefined);
-  const assignment = progress?.assignments.find((a) => a._id === assignmentId);
+  // Today's entry for this task (daily tasks count today's words only)
+  const task = progress?.today.tasks.find((t) => t.assignment._id === assignmentId);
+  const assignment = task && { ...task.assignment, status: task.status, result: task.result };
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isRecording, setIsRecording] = useState(false);
   const [result, setResult] = useState<{ score: number; feedback: string } | null>(null);
@@ -97,7 +99,7 @@ export default function SpeechPracticePage() {
                 : `${assignment.result?.attempts ?? 0} of ${assignment.targetCount} words`}
             </p>
             {assignment.status === 'completed' && (
-              <Link to="/home" className="inline-block mt-2 text-sm font-heading font-semibold text-primary underline">Back to my exercises</Link>
+              <Link to="/home" className="inline-block mt-2 text-sm font-heading font-semibold text-primary underline">Back to my tasks</Link>
             )}
           </div>
         )}

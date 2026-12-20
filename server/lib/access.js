@@ -12,6 +12,7 @@ function publicUser(u) {
     id: String(u._id),
     name: u.name,
     role: u.role,
+    status: u.status || 'active',
     email: u.email,
     username: u.username,
     age: u.age,
@@ -21,6 +22,7 @@ function publicUser(u) {
     avatar: u.avatar,
     parentId: u.parentId ? String(u.parentId) : null,
     classId: u.classId ? String(u.classId) : null,
+    createdAt: u.createdAt,
   };
 }
 
