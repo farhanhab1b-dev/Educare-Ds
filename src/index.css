@@ -144,15 +144,12 @@
     display: none !important;
   }
 
-  /* Hide main app content that shouldn't be printed */
-  main > div > *:not(#print-report) {
-    display: none !important;
-  }
+  /* Screen-only content is marked with the print:hidden utility */
 
   /* Show the report */
   #print-report {
     display: block !important;
-    font-family: 'Numito', sans-serif;
+    font-family: 'Nunito', sans-serif;
   }
 
   .print-report {

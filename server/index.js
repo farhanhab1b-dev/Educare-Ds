@@ -16,11 +16,13 @@ app.use(express.json());
 
 // Routes
 app.use('/api/auth',           require('./routes/auth'));
-app.use('/api/children',       require('./routes/children'));
+app.use('/api/admin',          require('./routes/admin'));
+app.use('/api/classes',        require('./routes/classes'));
+app.use('/api/assignments',    require('./routes/assignments'));
+app.use('/api/progress',       require('./routes/progress'));
 app.use('/api/scores',         require('./routes/scores'));
 app.use('/api/speech',         require('./routes/speech'));
 app.use('/api/schedule',       require('./routes/schedule'));
-app.use('/api/game-progress',  require('./routes/game-progress'));
 
 // Health check
 app.get('/api/health', (req, res) => res.json({

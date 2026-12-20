@@ -1,43 +1,84 @@
 import { ReactNode, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '@/lib/auth-context';
+import { Link, useLocation } from 'react-router-dom';
+import { useAuth, homeFor } from '@/lib/auth-context';
+import type { Role } from '@/lib/store';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home, Gamepad2, Mic, Bot, CalendarDays, BarChart3,
-  LogOut, Menu, X, ShieldCheck, Users
+  LogOut, Menu, X, Users, School, LucideIcon,
 } from 'lucide-react';
 
-const parentNavItems = [
-  { path: '/games', label: 'Games', icon: Gamepad2, color: 'text-game-green' },
-  { path: '/speech', label: 'Speech', icon: Mic, color: 'text-game-orange' },
-  { path: '/companion', label: 'Buddy', icon: Bot, color: 'text-game-purple' },
-  { path: '/schedule', label: 'Schedule', icon: CalendarDays, color: 'text-game-blue' },
-  { path: '/dashboard', label: 'Dashboard', icon: BarChart3, color: 'text-game-pink' },
-];
+interface NavItem { path: string; label: string; icon: LucideIcon; color: string }
 
-const adminExtraItem = { path: '/admin', label: 'Manage', icon: Users, color: 'text-game-teal' };
-
-const roleBadge: Record<string, { label: string; color: string; icon: string }> = {
-  parent: { label: 'Parent', color: 'bg-game-blue/20 text-game-blue', icon: '👨‍👩‍👧' },
-  therapist: { label: 'Therapist', color: 'bg-game-green/20 text-game-green', icon: '👩‍⚕️' },
-  admin: { label: 'Admin', color: 'bg-game-purple/20 text-game-purple', icon: '⚙️' },
+const NAV: Record<Role, NavItem[]> = {
+  child: [
+    { path: '/home', label: 'My Work', icon: Home, color: 'text-game-teal' },
+    { path: '/games', label: 'Games', icon: Gamepad2, color: 'text-game-green' },
+    { path: '/speech', label: 'Speech', icon: Mic, color: 'text-game-orange' },
+    { path: '/companion', label: 'Buddy', icon: Bot, color: 'text-game-purple' },
+    { path: '/schedule', label: 'Schedule', icon: CalendarDays, color: 'text-game-blue' },
+  ],
+  parent: [
+    { path: '/home', label: 'Home', icon: Home, color: 'text-game-teal' },
+    { path: '/dashboard', label: 'Reports', icon: BarChart3, color: 'text-game-pink' },
+    { path: '/schedule', label: 'Schedule', icon: CalendarDays, color: 'text-game-blue' },
+  ],
+  teacher: [{ path: '/classes', label: 'My Classes', icon: School, color: 'text-game-green' }],
+  therapist: [{ path: '/classes', label: 'My Classes', icon: School, color: 'text-game-green' }],
+  admin: [{ path: '/admin', label: 'Manage School', icon: Users, color: 'text-game-teal' }],
 };
 
+const roleBadge: Record<Role, { label: string; color: string; icon: string }> = {
+  parent: { label: 'Parent', color: 'bg-game-blue/20 text-game-blue', icon: '👨‍👩‍👧' },
+  teacher: { label: 'Teacher', color: 'bg-game-orange/20 text-game-orange', icon: '🧑‍🏫' },
+  therapist: { label: 'Therapist', color: 'bg-game-green/20 text-game-green', icon: '👩‍⚕️' },
+  admin: { label: 'Admin', color: 'bg-game-purple/20 text-game-purple', icon: '⚙️' },
+  child: { label: 'Student', color: 'bg-game-pink/20 text-game-pink', icon: '🎒' },
+};
+
+// Lets a parent switch between their children.
+function ChildSwitcher({ className = 'hidden sm:flex' }: { className?: string }) {
+  const { user, activeChild, setActiveChild } = useAuth();
+  if (user?.role !== 'parent' || !activeChild) return null;
+  if (user.children.length < 2) {
+    return (
+      <div className={`${className} items-center gap-2 bg-accent/30 px-3 py-1.5 rounded-xl`}>
+        <span className="text-lg">{activeChild.avatar || '🧒'}</span>
+        <span className="font-heading font-semibold text-sm">{activeChild.name}</span>
+      </div>
+    );
+  }
+  return (
+    <label className={`${className} items-center gap-2 bg-accent/30 px-3 py-1.5 rounded-xl`}>
+      <span className="text-lg">{activeChild.avatar || '🧒'}</span>
+      <select
+        value={activeChild._id}
+        onChange={(e) => setActiveChild(user.children.find((c) => c._id === e.target.value) ?? null)}
+        className="bg-transparent font-heading font-semibold text-sm outline-none cursor-pointer"
+        aria-label="Choose child"
+      >
+        {user.children.map((c) => (
+          <option key={c._id} value={c._id}>{c.name}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export default function AppLayout({ children }: { children: ReactNode }) {
-  const { user, activeChild, logout } = useAuth();
+  const { user, logout } = useAuth();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const isPrivileged = user?.role === 'therapist' || user?.role === 'admin';
-  const navItems = isPrivileged ? [...parentNavItems, adminExtraItem] : parentNavItems;
+  const navItems = user ? NAV[user.role] : [];
   const badge = user ? roleBadge[user.role] : null;
 
   return (
     <div className="min-h-screen bg-background">
       {/* Top Nav */}
-      <header className="sticky top-0 z-50 bg-card/90 backdrop-blur-md border-b-2 border-primary/10 shadow-sm">
+      <header className="sticky top-0 z-50 bg-card/90 backdrop-blur-md border-b-2 border-primary/10 shadow-sm print:hidden">
         <div className="container mx-auto flex items-center justify-between h-16 px-4">
-          <Link to="/home" className="flex items-center gap-2 font-heading font-bold text-xl">
+          <Link to={homeFor(user?.role)} className="flex items-center gap-2 font-heading font-bold text-xl">
             <span className="text-3xl">🌟</span>
             <span className="bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
               EduCare-DS
@@ -66,20 +107,13 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           </nav>
 
           <div className="flex items-center gap-2">
-            {/* Role badge */}
             {badge && (
               <div className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-heading font-semibold ${badge.color}`}>
-                <span>{badge.icon}</span>
-                {badge.label}
+                <span>{user?.role === 'child' ? user.avatar || badge.icon : badge.icon}</span>
+                {user?.role === 'child' ? user.name : badge.label}
               </div>
             )}
-            {/* Active child chip */}
-            {activeChild && (
-              <div className="hidden sm:flex items-center gap-2 bg-accent/30 px-3 py-1.5 rounded-xl">
-                <span className="text-lg">{activeChild.avatar || '🧒'}</span>
-                <span className="font-heading font-semibold text-sm">{activeChild.name}</span>
-              </div>
-            )}
+            <ChildSwitcher />
             <button
               onClick={logout}
               className="p-2 rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"
@@ -108,6 +142,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                     <span>{badge.icon}</span>
                     <span className="font-heading font-semibold text-sm">{badge.label}: {user?.name}</span>
                   </div>
+                )}
+                {user?.role === 'parent' && user.children.length > 1 && (
+                  <div className="px-4 py-2 sm:hidden"><ChildSwitcher className="flex" /></div>
                 )}
                 {navItems.map((item) => {
                   const active = location.pathname.startsWith(item.path);

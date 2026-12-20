@@ -1,38 +1,22 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 import api from './api';
+import type { ChildProfile, UserAccount, Role } from './store';
 
-export interface ChildProfile {
-  _id: string;
-  id?: string; // alias for _id used in some places
-  name: string;
-  age: number;
-  learningLevel: 'beginner' | 'intermediate' | 'advanced';
-  speechDifficulty: 'mild' | 'moderate' | 'severe';
-  preferredStyle: 'visual' | 'auditory' | 'mixed';
-  avatar: string;
-}
-
-export interface UserAccount {
-  id: string;
-  name: string;
-  email: string;
-  role: 'parent' | 'therapist' | 'admin';
-  children: ChildProfile[];
-}
+export type { ChildProfile, UserAccount, Role } from './store';
 
 interface AuthContextType {
   user: UserAccount | null;
+  /**
+   * The child whose data the screens show:
+   *  - child  -> themselves
+   *  - parent -> the selected child
+   *  - others -> null
+   */
   activeChild: ChildProfile | null;
   setActiveChild: (child: ChildProfile | null) => void;
   login: (email: string, password: string) => Promise<{ ok: boolean; message?: string }>;
-  register: (
-    name: string,
-    email: string,
-    password: string,
-    role: UserAccount['role']
-  ) => Promise<{ ok: boolean; message?: string }>;
+  childLogin: (username: string, pin: string) => Promise<{ ok: boolean; message?: string }>;
   logout: () => void;
-  addChild: (child: Omit<ChildProfile, '_id' | 'id'>) => Promise<ChildProfile | null>;
   refreshUser: () => Promise<void>;
   isAuthenticated: boolean;
   isLoading: boolean;
@@ -40,22 +24,68 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+const loginError = (err: unknown) =>
+  (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Login failed';
+
+// Landing page for each role after login.
+export function homeFor(role?: Role | null): string {
+  switch (role) {
+    case 'admin':
+      return '/admin';
+    case 'teacher':
+    case 'therapist':
+      return '/classes';
+    case 'parent':
+    case 'child':
+      return '/home';
+    default:
+      return '/login';
+  }
+}
+
+const normaliseChild = (c: ChildProfile): ChildProfile => {
+  const id = String(c._id ?? c.id ?? '');
+  return { ...c, _id: id, id };
+};
+
+const normaliseUser = (u: UserAccount): UserAccount => ({
+  ...u,
+  id: String(u.id),
+  children: (u.children || []).map(normaliseChild),
+});
+
+// A logged-in child is their own "active child".
+const childSelf = (u: UserAccount): ChildProfile =>
+  normaliseChild({
+    _id: u.id,
+    name: u.name,
+    username: u.username,
+    age: u.age ?? 0,
+    avatar: u.avatar || '🧒',
+    classId: u.classId ?? null,
+    className: u.className ?? null,
+    learningLevel: u.learningLevel ?? 'beginner',
+    speechDifficulty: u.speechDifficulty ?? 'mild',
+    preferredStyle: u.preferredStyle ?? 'visual',
+  });
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserAccount | null>(null);
-  const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
+  const [activeChild, setActiveChildState] = useState<ChildProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Normalise child to always have both _id and id
-  const normaliseChild = (c: ChildProfile): ChildProfile => ({
-    ...c,
-    id: c._id?.toString() ?? c.id ?? '',
-    _id: c._id?.toString() ?? c.id ?? '',
-  });
-
-  const normaliseUser = (u: UserAccount): UserAccount => ({
-    ...u,
-    children: (u.children || []).map(normaliseChild),
-  });
+  // Picks the active child for a freshly loaded user.
+  const applyUser = useCallback((u: UserAccount, preferredChildId?: string | null) => {
+    setUser(u);
+    if (u.role === 'child') {
+      setActiveChildState(childSelf(u));
+    } else if (u.role === 'parent') {
+      const found = preferredChildId ? u.children.find((c) => c._id === preferredChildId) : undefined;
+      setActiveChildState(found ?? u.children[0] ?? null);
+    } else {
+      setActiveChildState(null);
+    }
+  }, []);
 
   // On mount: restore session from localStorage
   useEffect(() => {
@@ -66,53 +96,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     api
       .get('/auth/me')
-      .then((res) => {
-        const u = normaliseUser(res.data);
-        setUser(u);
-        // Restore active child
-        const savedChildId = localStorage.getItem('bl_active_child');
-        if (savedChildId) {
-          const found = u.children.find((c) => c._id === savedChildId);
-          if (found) setActiveChild(found);
-        } else if (u.children.length > 0) {
-          setActiveChild(u.children[0]);
-        }
-      })
-      .catch(() => {
-        localStorage.removeItem('bl_token');
-      })
+      .then((res) => applyUser(normaliseUser(res.data), localStorage.getItem('bl_active_child')))
+      .catch(() => localStorage.removeItem('bl_token'))
       .finally(() => setIsLoading(false));
-  }, []);
+  }, [applyUser]);
+
+  const startSession = (token: string, userData: UserAccount) => {
+    localStorage.setItem('bl_token', token);
+    localStorage.removeItem('bl_active_child');
+    applyUser(normaliseUser(userData));
+  };
 
   const login = async (email: string, password: string) => {
     try {
       const res = await api.post('/auth/login', { email, password });
-      const { token, user: userData } = res.data;
-      localStorage.setItem('bl_token', token);
-      const u = normaliseUser(userData);
-      setUser(u);
-      if (u.children.length > 0) setActiveChild(u.children[0]);
+      startSession(res.data.token, res.data.user);
       return { ok: true };
-    } catch (err: any) {
-      return { ok: false, message: err.response?.data?.message || 'Login failed' };
+    } catch (err) {
+      return { ok: false, message: loginError(err) };
     }
   };
 
-  const register = async (
-    name: string,
-    email: string,
-    password: string,
-    role: UserAccount['role']
-  ) => {
+  const childLogin = async (username: string, pin: string) => {
     try {
-      const res = await api.post('/auth/register', { name, email, password, role });
-      const { token, user: userData } = res.data;
-      localStorage.setItem('bl_token', token);
-      const u = normaliseUser(userData);
-      setUser(u);
+      const res = await api.post('/auth/child-login', { username, pin });
+      startSession(res.data.token, res.data.user);
       return { ok: true };
-    } catch (err: any) {
-      return { ok: false, message: err.response?.data?.message || 'Registration failed' };
+    } catch (err) {
+      return { ok: false, message: loginError(err) };
     }
   };
 
@@ -120,41 +131,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('bl_token');
     localStorage.removeItem('bl_active_child');
     setUser(null);
-    setActiveChild(null);
-  };
-
-  const addChild = async (childData: Omit<ChildProfile, '_id' | 'id'>) => {
-    try {
-      const res = await api.post('/children', childData);
-      const newChild = normaliseChild(res.data);
-      setUser((prev) =>
-        prev ? { ...prev, children: [...prev.children, newChild] } : prev
-      );
-      if (!activeChild) setActiveChild(newChild);
-      return newChild;
-    } catch (err) {
-      console.error('addChild error:', err);
-      return null;
-    }
+    setActiveChildState(null);
   };
 
   const refreshUser = async () => {
     try {
       const res = await api.get('/auth/me');
-      const u = normaliseUser(res.data);
-      setUser(u);
-      // Sync active child
-      if (activeChild) {
-        const found = u.children.find((c) => c._id === activeChild._id);
-        if (found) setActiveChild(found);
-      }
+      applyUser(normaliseUser(res.data), activeChild?._id);
     } catch (err) {
       console.error('refreshUser error:', err);
     }
   };
 
-  const handleSetActiveChild = (child: ChildProfile | null) => {
-    setActiveChild(child);
+  const setActiveChild = (child: ChildProfile | null) => {
+    setActiveChildState(child);
     if (child) localStorage.setItem('bl_active_child', child._id);
     else localStorage.removeItem('bl_active_child');
   };
@@ -164,11 +154,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         activeChild,
-        setActiveChild: handleSetActiveChild,
+        setActiveChild,
         login,
-        register,
+        childLogin,
         logout,
-        addChild,
         refreshUser,
         isAuthenticated: !!user,
         isLoading,

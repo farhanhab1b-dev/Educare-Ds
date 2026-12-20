@@ -1,4 +1,5 @@
-import { useState, useRef } from 'react';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import AppLayout from '@/components/AppLayout';
 import RewardAnimation from '@/components/RewardAnimation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -6,6 +7,7 @@ import { Mic, MicOff, Volume2, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth-context';
 import { useAddSpeechAttempt } from '@/hooks/useSpeechAttempts';
+import { useChildProgress } from '@/hooks/useSchool';
 
 const wordSets = [
   { word: 'Cat', image: '🐱', hint: 'A fluffy pet that says meow' },
@@ -23,6 +25,11 @@ const wordSets = [
 export default function SpeechPracticePage() {
   const { activeChild } = useAuth();
   const { mutate: addSpeech } = useAddSpeechAttempt();
+  // Opened from an assignment: /speech?assignment=<id>
+  const [params] = useSearchParams();
+  const assignmentId = params.get('assignment');
+  const { data: progress } = useChildProgress(assignmentId ? activeChild?._id : undefined);
+  const assignment = progress?.assignments.find((a) => a._id === assignmentId);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isRecording, setIsRecording] = useState(false);
   const [result, setResult] = useState<{ score: number; feedback: string } | null>(null);
@@ -55,7 +62,7 @@ export default function SpeechPracticePage() {
       setResult({ score, feedback: fb.msg });
 
       if (activeChild?._id) {
-        addSpeech({ childId: activeChild._id, word: current.word, score, date: new Date().toISOString() });
+        addSpeech({ childId: activeChild._id, word: current.word, score, date: new Date().toISOString(), assignmentId });
       }
       setPracticed(p => p + 1);
 
@@ -79,6 +86,21 @@ export default function SpeechPracticePage() {
           <p className="text-muted-foreground">Practice saying words clearly</p>
           <p className="text-sm text-muted-foreground mt-1">Words practiced today: {practiced}</p>
         </div>
+
+        {assignment && (
+          <div className={`mb-6 p-4 rounded-2xl border-2 text-center ${assignment.status === 'completed' ? 'bg-success/10 border-success/30' : 'bg-primary/5 border-primary/20'}`}>
+            <p className="font-heading font-bold">📝 {assignment.title}</p>
+            {assignment.instructions && <p className="text-sm text-muted-foreground">{assignment.instructions}</p>}
+            <p className="font-heading font-semibold text-primary mt-1">
+              {assignment.status === 'completed'
+                ? '✅ Exercise done! Great work!'
+                : `${assignment.result?.attempts ?? 0} of ${assignment.targetCount} words`}
+            </p>
+            {assignment.status === 'completed' && (
+              <Link to="/home" className="inline-block mt-2 text-sm font-heading font-semibold text-primary underline">Back to my exercises</Link>
+            )}
+          </div>
+        )}
 
         {/* Word Card */}
         <motion.div

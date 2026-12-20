@@ -9,7 +9,7 @@ const features = [
   { icon: '🤖', title: 'AI Buddy', desc: 'A friendly virtual companion that motivates and supports', color: 'bg-game-purple/10 border-game-purple/30' },
   { icon: '📅', title: 'Visual Schedules', desc: 'Daily routine boards with pictures, checklists & rewards', color: 'bg-game-blue/10 border-game-blue/30' },
   { icon: '😊', title: 'Emotion Awareness', desc: 'Gentle engagement detection to keep learning fun', color: 'bg-game-pink/10 border-game-pink/30' },
-  { icon: '📊', title: 'Parent Dashboard', desc: 'Track progress, customize settings, generate reports', color: 'bg-game-teal/10 border-game-teal/30' },
+  { icon: '🏫', title: 'Classes & Assignments', desc: 'Teachers and therapists assign exercises; parents follow the results', color: 'bg-game-teal/10 border-game-teal/30' },
 ];
 
 const container = {
@@ -35,11 +35,8 @@ export default function LandingPage() {
         </div>
         <div className="flex gap-3">
           <Link to="/login">
-            <Button variant="ghost" className="font-heading font-semibold rounded-xl">Log In</Button>
-          </Link>
-          <Link to="/register">
             <Button className="font-heading font-semibold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90">
-              Get Started
+              Log In
             </Button>
           </Link>
         </div>
@@ -80,7 +77,7 @@ export default function LandingPage() {
             transition={{ delay: 0.4 }}
             className="mt-8 flex gap-4 justify-center flex-wrap"
           >
-            <Link to="/register">
+            <Link to="/login">
               <Button size="lg" className="game-button bg-primary text-primary-foreground text-lg px-10">
                 <Sparkles className="w-5 h-5 mr-2" /> Start Learning
               </Button>

@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import AppLayout from '@/components/AppLayout';
+import { AssignmentContext } from '@/lib/assignment-context';
 import GameCard from '@/components/GameCard';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAddGameScore } from '@/hooks/useGameScores';
@@ -1209,9 +1211,11 @@ function LeveledGameWrapper({ gameKey, level, onBack }: { gameKey: GameKey; leve
   );
 }
 
-function GameWrapper({ gameKey, onBack }: { gameKey: GameKey; onBack: () => void }) {
-  const [level, setLevel] = useState<Level | null>(null);
+function GameWrapper({ gameKey, onBack, initialLevel }: { gameKey: GameKey; onBack: () => void; initialLevel?: Level }) {
+  const [level, setLevel] = useState<Level | null>(initialLevel ?? null);
   const meta = GAME_META[gameKey];
+  // Opened from an assignment (level fixed): leaving the game goes straight back.
+  const leaveGame = initialLevel ? onBack : () => setLevel(null);
 
   if (!level) {
     return (
@@ -1224,10 +1228,10 @@ function GameWrapper({ gameKey, onBack }: { gameKey: GameKey; onBack: () => void
   // 8 component-based games — have their own internal mode system
   const componentGames: GameKey[] = ['alphabet','number-learn','color-shape','object-match','family','boy-girl','clothes','transport'];
   if (componentGames.includes(gameKey)) {
-    return <LeveledGameWrapper gameKey={gameKey} level={level} onBack={() => setLevel(null)} />;
+    return <LeveledGameWrapper gameKey={gameKey} level={level} onBack={leaveGame} />;
   }
 
-  const props = { level, onBack: () => setLevel(null) };
+  const props = { level, onBack: leaveGame };
 
   return (
     <AppLayout>
@@ -1317,9 +1321,30 @@ const SORTING_GAMES: { key: GameKey; title: string; desc: string; emoji: string 
 ];
 
 // ─── MAIN GAMES PAGE ──────────────────────────────────────────────────────────
+const LEVELS: Level[] = ['easy', 'medium', 'hard'];
+
 export default function GamesPage() {
   const [activeGame, setActiveGame] = useState<GameKey | null>(null);
   const [activeCategory, setActiveCategory] = useState<Category | null>(null);
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+
+  // Assignment link: /games?play=<game>&level=<level>&assignment=<id>
+  const playKey = params.get('play') as GameKey | null;
+  const playLevel = params.get('level') as Level | null;
+  const assignmentId = params.get('assignment');
+  if (playKey && playKey in GAME_META) {
+    return (
+      <AssignmentContext.Provider value={assignmentId}>
+        <GameWrapper
+          key={`${playKey}-${assignmentId}`}
+          gameKey={playKey}
+          initialLevel={playLevel && LEVELS.includes(playLevel) ? playLevel : undefined}
+          onBack={() => navigate(assignmentId ? '/home' : '/games')}
+        />
+      </AssignmentContext.Provider>
+    );
+  }
 
   // Game is active — show it
   if (activeGame) {

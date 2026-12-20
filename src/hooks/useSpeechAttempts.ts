@@ -5,12 +5,8 @@ import type { SpeechAttempt } from '@/lib/store';
 export function useSpeechAttempts(childId?: string) {
   return useQuery<SpeechAttempt[]>({
     queryKey: ['speech', childId],
-    queryFn: async () => {
-      const params = childId ? { childId } : {};
-      const res = await api.get('/speech', { params });
-      return res.data;
-    },
-    enabled: true,
+    queryFn: async () => (await api.get('/speech', { params: { childId } })).data,
+    enabled: !!childId,
     staleTime: 30_000,
   });
 }
@@ -22,21 +18,9 @@ export function useAddSpeechAttempt() {
       const res = await api.post('/speech', attempt);
       return res.data as SpeechAttempt;
     },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['speech', variables.childId] });
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['speech'] });
+      queryClient.invalidateQueries({ queryKey: ['progress'] });
     },
-  });
-}
-
-// Admin: speech for any child
-export function useChildSpeechAdmin(childId?: string) {
-  return useQuery<SpeechAttempt[]>({
-    queryKey: ['admin-speech', childId],
-    queryFn: async () => {
-      const res = await api.get(`/speech/child/${childId}`);
-      return res.data;
-    },
-    enabled: !!childId,
   });
 }

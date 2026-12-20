@@ -5,7 +5,12 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js"
+    "dev": "nodemon index.js",
+    "seed": "node seed.js",
+    "create-admin": "node create-admin.js",
+    "dev:local": "MONGO_URI=mongodb://127.0.0.1:27017/educare_local nodemon index.js",
+    "seed:local": "MONGO_URI=mongodb://127.0.0.1:27017/educare_local node seed.js",
+    "create-admin:local": "MONGO_URI=mongodb://127.0.0.1:27017/educare_local node create-admin.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
